@@ -7,6 +7,7 @@ export function WebSocketProvider({ children, token }) {
   const [connected, setConnected] = useState(false);
   const [messages, setMessages] = useState([]);
   const [currentChannel, setCurrentChannel] = useState('general');
+  const currentChannelRef = useRef('general');
   const [typingUsers, setTypingUsers] = useState({}); // channelId -> { userId, username, userType }
   const [messageReactions, setMessageReactions] = useState({}); // messageId -> { emoji: [{userId, username, type}] }
   const [userStatuses, setUserStatuses] = useState({}); // userId -> { online, lastSeen }
@@ -27,7 +28,7 @@ export function WebSocketProvider({ children, token }) {
       // Subscribe to current channel
       ws.current.send(JSON.stringify({
         event: 'subscribe',
-        data: { channelId: currentChannel }
+        data: { channelId: currentChannelRef.current }
       }));
     };
 
@@ -151,7 +152,7 @@ export function WebSocketProvider({ children, token }) {
     ws.current.onerror = (err) => {
       console.error('[ClawChat] WebSocket error:', err);
     };
-  }, [token, currentChannel]);
+  }, [token]);
 
   useEffect(() => {
     connect();
@@ -166,13 +167,24 @@ export function WebSocketProvider({ children, token }) {
   }, [connect]);
 
   const subscribe = useCallback((channelId) => {
+    const previousChannel = currentChannelRef.current;
+    currentChannelRef.current = channelId;
     setCurrentChannel(channelId);
+
     if (ws.current?.readyState === WebSocket.OPEN) {
+      if (previousChannel && previousChannel !== channelId) {
+        ws.current.send(JSON.stringify({
+          event: 'unsubscribe',
+          data: { channelId: previousChannel }
+        }));
+      }
+
       ws.current.send(JSON.stringify({
         event: 'subscribe',
         data: { channelId }
       }));
     }
+
     setMessages([]);
     setMessageReactions({});
   }, []);
