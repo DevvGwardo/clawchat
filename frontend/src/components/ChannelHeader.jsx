@@ -1,9 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Hash, Users, Wifi, WifiOff, Keyboard, Search, X, Volume2, VolumeX } from 'lucide-react';
+import { Hash, Users, Wifi, WifiOff, Keyboard, Search, X, Volume2, VolumeX, BellOff } from 'lucide-react';
 import ThemeToggle from './ThemeToggle';
 import { useTheme } from '../contexts/ThemeContext';
 
-export default function ChannelHeader({ channel, connected, userCount, onShowShortcuts, onSearch, searchQuery, isSearching, soundEnabled, onToggleSound }) {
+export default function ChannelHeader({ channel, connected, userCount, onShowShortcuts, onSearch, searchQuery, isSearching, soundEnabled, onToggleSound, channelMuted = false, onToggleChannelMute }) {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [localQuery, setLocalQuery] = useState(searchQuery || '');
   const inputRef = useRef(null);
@@ -160,9 +160,23 @@ export default function ChannelHeader({ channel, connected, userCount, onShowSho
                 ? 'text-gray-400 hover:text-white hover:bg-gray-700'
                 : 'text-gray-500 hover:text-gray-900 hover:bg-gray-200'
           }`}
-          title={soundEnabled ? 'Mute notifications' : 'Enable notifications'}
+          title={soundEnabled ? 'Mute all notifications' : 'Enable notifications'}
         >
           {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+        </button>
+
+        <button
+          onClick={onToggleChannelMute}
+          className={`p-2 rounded-lg transition-colors ${
+            channelMuted
+              ? 'text-yellow-500 hover:bg-yellow-500/20'
+              : isDark
+                ? 'text-gray-400 hover:text-white hover:bg-gray-700'
+                : 'text-gray-500 hover:text-gray-900 hover:bg-gray-200'
+          }`}
+          title={channelMuted ? 'Unmute this channel' : 'Mute this channel'}
+        >
+          <BellOff className="w-4 h-4" />
         </button>
 
         <div className={`flex items-center gap-2 ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
