@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Hash, Users, Plus, Settings, LogOut, Bot, Circle, MessageSquare } from 'lucide-react';
+import { Hash, Users, Plus, LogOut, Bot, Circle, MessageSquare, BellOff } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 
-export default function Sidebar({ channels, users, currentChannel, onChannelSelect, onCreateChannel, onLogout, user, unreadCounts = {}, userStatuses = {} }) {
+export default function Sidebar({ channels, users, currentChannel, onChannelSelect, onCreateChannel, onLogout, user, unreadCounts = {}, userStatuses = {}, mutedChannels = [], onToggleChannelMute }) {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newChannel, setNewChannel] = useState({ name: '', description: '' });
   const { isDark } = useTheme();
@@ -62,33 +62,49 @@ export default function Sidebar({ channels, users, currentChannel, onChannelSele
             {channels.map(channel => {
               const unreadCount = unreadCounts[channel.id] || 0;
               const hasUnread = unreadCount > 0 && currentChannel !== channel.id;
-              
+              const isMuted = mutedChannels.includes(channel.id);
+
               return (
-                <button
-                  key={channel.id}
-                  onClick={() => onChannelSelect(channel.id)}
-                  className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
-                    currentChannel === channel.id
-                      ? 'bg-claw-600 text-white'
-                      : hasUnread
-                        ? isDark
-                          ? 'text-white hover:bg-gray-700 font-medium'
-                          : 'text-gray-900 hover:bg-gray-100 font-medium'
-                        : isDark
-                          ? 'text-gray-400 hover:bg-gray-700 hover:text-gray-200'
-                          : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
-                  }`}
-                >
-                  <Hash className={`w-4 h-4 ${hasUnread ? 'text-claw-400' : ''}`} />
-                  <span className="flex-1 truncate">{channel.name}</span>
-                  {hasUnread ? (
-                    <span className="bg-claw-500 text-white text-xs font-bold px-2 py-0.5 rounded-full min-w-[20px] text-center">
-                      {unreadCount > 99 ? '99+' : unreadCount}
-                    </span>
-                  ) : channel.memberCount > 0 ? (
-                    <span className="text-xs opacity-70">{channel.memberCount}</span>
-                  ) : null}
-                </button>
+                <div key={channel.id} className="group relative">
+                  <button
+                    onClick={() => onChannelSelect(channel.id)}
+                    className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-left transition-colors ${
+                      currentChannel === channel.id
+                        ? 'bg-claw-600 text-white'
+                        : hasUnread
+                          ? isDark
+                            ? 'text-white hover:bg-gray-700 font-medium'
+                            : 'text-gray-900 hover:bg-gray-100 font-medium'
+                          : isDark
+                            ? 'text-gray-400 hover:bg-gray-700 hover:text-gray-200'
+                            : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
+                    }`}
+                  >
+                    <Hash className={`w-4 h-4 ${hasUnread ? 'text-claw-400' : ''}`} />
+                    <span className="flex-1 truncate">{channel.name}</span>
+                    {isMuted && <BellOff className="w-3.5 h-3.5 opacity-70" />}
+                    {hasUnread ? (
+                      <span className="bg-claw-500 text-white text-xs font-bold px-2 py-0.5 rounded-full min-w-[20px] text-center">
+                        {unreadCount > 99 ? '99+' : unreadCount}
+                      </span>
+                    ) : channel.memberCount > 0 ? (
+                      <span className="text-xs opacity-70">{channel.memberCount}</span>
+                    ) : null}
+                  </button>
+
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleChannelMute?.(channel.id);
+                    }}
+                    className={`absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded opacity-0 group-hover:opacity-100 transition ${
+                      isDark ? 'hover:bg-gray-600 text-gray-300' : 'hover:bg-gray-200 text-gray-500'
+                    }`}
+                    title={isMuted ? 'Unmute channel' : 'Mute channel'}
+                  >
+                    <BellOff className={`w-3.5 h-3.5 ${isMuted ? 'text-yellow-500' : ''}`} />
+                  </button>
+                </div>
               );
             })}
           </div>
