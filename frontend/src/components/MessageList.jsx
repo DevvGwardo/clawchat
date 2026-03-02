@@ -720,6 +720,19 @@ export default function MessageList({ messages, loading, currentUser, reactions,
                             <Reply className="w-3.5 h-3.5" />
                           </button>
                         )}
+                        {!msg.deleted && !isEditing && !isCommand && onOpenThread && (
+                          <button
+                            onClick={() => onOpenThread(msg)}
+                            className={`ml-1 p-1 rounded transition-all opacity-0 group-hover:opacity-100 ${
+                              isDark
+                                ? 'text-gray-600 hover:text-claw-400 hover:bg-claw-500/10'
+                                : 'text-gray-400 hover:text-claw-500 hover:bg-claw-500/10'
+                            }`}
+                            title={msg.threadReplyCount > 0 ? 'Open thread' : 'Reply in thread'}
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         {!msg.deleted && !isEditing && onCopyMessage && !isCommand && (
                           <button
                             onClick={() => onCopyMessage(msg.content, msg.id)}
@@ -847,13 +860,27 @@ export default function MessageList({ messages, loading, currentUser, reactions,
                           />
                         )}
                         
-                        {/* Thread indicator */}
+                        {/* Thread indicator / starter action */}
                         {!msg.deleted && !isCommand && onOpenThread && msg.threadReplyCount > 0 && (
                           <ThreadIndicator
                             count={msg.threadReplyCount}
                             onClick={() => onOpenThread(msg)}
                             isDark={isDark}
                           />
+                        )}
+                        {!msg.deleted && !isCommand && onOpenThread && (!msg.threadReplyCount || msg.threadReplyCount === 0) && (
+                          <button
+                            onClick={() => onOpenThread(msg)}
+                            className={`mt-1 flex items-center gap-1.5 px-2 py-1 rounded-lg text-sm transition-all ${
+                              isDark
+                                ? 'text-gray-400 hover:text-claw-400 hover:bg-claw-600/20 border border-transparent hover:border-claw-600/30'
+                                : 'text-gray-500 hover:text-claw-600 hover:bg-claw-100 border border-transparent hover:border-claw-300'
+                            }`}
+                            title="Start a thread"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            <span>Reply in thread</span>
+                          </button>
                         )}
                       </>
                     )}
