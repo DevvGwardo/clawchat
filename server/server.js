@@ -78,23 +78,12 @@ const staticPath = process.env.NODE_ENV === 'development'
   : path.join(__dirname, '../frontend/dist');
 app.use(express.static(staticPath));
 
-// SPA fallback - serve index.html for all non-API routes
-app.get('*', (req, res) => {
-  if (!req.path.startsWith('/auth') && 
-      !req.path.startsWith('/channels') && 
-      !req.path.startsWith('/users') && 
-      !req.path.startsWith('/dm') && 
-      !req.path.startsWith('/webhook') && 
-      !req.path.startsWith('/health') &&
-      !req.path.startsWith('/ws')) {
-    res.sendFile(path.join(staticPath, 'index.html'));
-  }
-});
-
 // In-memory storage (replace with database in production)
 const users = new Map();
 const channels = new Map();
 const messages = new Map();
+const messagesByChannel = new Map(); // channelId -> messageId[] (chronological)
+const threadMessagesByParent = new Map(); // parentMessageId -> messageId[] (chronological)
 const sessions = new Map();
 const typingUsers = new Map(); // channelId -> Set of userIds typing
 const channelReadStatus = new Map(); // userId -> { channelId -> lastReadTimestamp }
@@ -135,6 +124,55 @@ const authenticate = (req, res, next) => {
 };
 
 // Routes
+
+function addMessage(message) {
+  messages.set(message.id, message);
+
+  if (message.channelId) {
+    if (!messagesByChannel.has(message.channelId)) {
+      messagesByChannel.set(message.channelId, []);
+    }
+    messagesByChannel.get(message.channelId).push(message.id);
+  }
+
+  if (message.threadId) {
+    if (!threadMessagesByParent.has(message.threadId)) {
+      threadMessagesByParent.set(message.threadId, []);
+    }
+    threadMessagesByParent.get(message.threadId).push(message.id);
+  }
+}
+
+function removeMessage(messageId) {
+  const existing = messages.get(messageId);
+  if (!existing) return null;
+
+  messages.delete(messageId);
+
+  if (existing.channelId && messagesByChannel.has(existing.channelId)) {
+    const ids = messagesByChannel.get(existing.channelId).filter(id => id !== messageId);
+    if (ids.length === 0) messagesByChannel.delete(existing.channelId);
+    else messagesByChannel.set(existing.channelId, ids);
+  }
+
+  if (existing.threadId && threadMessagesByParent.has(existing.threadId)) {
+    const ids = threadMessagesByParent.get(existing.threadId).filter(id => id !== messageId);
+    if (ids.length === 0) threadMessagesByParent.delete(existing.threadId);
+    else threadMessagesByParent.set(existing.threadId, ids);
+  }
+
+  return existing;
+}
+
+function getChannelMessages(channelId) {
+  const ids = messagesByChannel.get(channelId) || [];
+  return ids.map(id => messages.get(id)).filter(Boolean);
+}
+
+function getThreadMessages(parentMessageId) {
+  const ids = threadMessagesByParent.get(parentMessageId) || [];
+  return ids.map(id => messages.get(id)).filter(Boolean);
+}
 
 // Health check
 app.get('/health', (req, res) => {
@@ -334,8 +372,8 @@ app.get('/channels/unread', authenticate, (req, res) => {
     
     // Count messages after lastRead timestamp
     let count = 0;
-    for (const msg of messages.values()) {
-      if (msg.channelId === channelId && msg.userId !== userId) {
+    for (const msg of getChannelMessages(channelId)) {
+      if (msg.userId !== userId) {
         if (!lastRead || msg.timestamp > lastRead) {
           count++;
         }
@@ -385,12 +423,8 @@ app.get('/channels/:id/search', authenticate, (req, res) => {
 
   const searchTerm = query.toLowerCase();
   
-  let channelMessages = Array.from(messages.values())
-    .filter(m => 
-      m.channelId === req.params.id && 
-      !m.deleted &&
-      m.content.toLowerCase().includes(searchTerm)
-    )
+  let channelMessages = getChannelMessages(req.params.id)
+    .filter(m => !m.deleted && m.content.toLowerCase().includes(searchTerm))
     .sort((a, b) => b.timestamp - a.timestamp)
     .slice(0, parseInt(limit));
 
@@ -431,8 +465,7 @@ app.get('/channels/:id/messages', authenticate, (req, res) => {
   const limit = parseInt(req.query.limit) || 50;
   const before = req.query.before;
 
-  let channelMessages = Array.from(messages.values())
-    .filter(m => m.channelId === req.params.id)
+  let channelMessages = getChannelMessages(req.params.id)
     .sort((a, b) => b.timestamp - a.timestamp);
 
   if (before) {
@@ -503,8 +536,7 @@ app.get('/channels/:channelId/messages/:messageId/threads', authenticate, (req, 
   }
 
   // Get all thread replies
-  const threadMessages = Array.from(messages.values())
-    .filter(m => m.threadId === messageId)
+  const threadMessages = getThreadMessages(messageId)
     .sort((a, b) => a.timestamp - b.timestamp);
 
   // Add user info to messages
@@ -591,7 +623,7 @@ app.post('/channels/:id/messages', authenticate, (req, res) => {
       ephemeral: commandResult.ephemeral
     };
 
-    messages.set(responseMessage.id, responseMessage);
+    addMessage(responseMessage);
 
     // Get reply data for broadcast
     let replyData = null;
@@ -636,7 +668,7 @@ app.post('/channels/:id/messages', authenticate, (req, res) => {
     attachments: req.body.attachments || [] // Array of uploaded file metadata
   };
 
-  messages.set(message.id, message);
+  addMessage(message.id, message);
   
   // If this is a thread reply, update the parent's thread reply count
   if (threadId) {
@@ -763,7 +795,7 @@ app.delete('/channels/:channelId/messages/:messageId', authenticate, (req, res) 
     return res.status(403).json({ error: 'Cannot delete other users\' messages' });
   }
 
-  messages.delete(messageId);
+  removeMessage(messageId);
 
   // Broadcast deletion to WebSocket clients
   broadcastToChannel(channelId, {
@@ -911,7 +943,7 @@ app.post('/dm/:userId', authenticate, (req, res) => {
     timestamp: new Date()
   };
 
-  messages.set(message.id, message);
+  addMessage(message.id, message);
 
   // Broadcast to both users if connected
   broadcastToUser(toId, {
@@ -1151,7 +1183,7 @@ app.post('/webhook/agent', (req, res) => {
     type: 'text'
   };
 
-  messages.set(msg.id, msg);
+  addMessage(msg);
 
   broadcastToChannel(targetChannel.id, {
     event: 'message',
@@ -1374,22 +1406,42 @@ wss.on('connection', (ws, req) => {
   });
 });
 
-// Cleanup old messages every hour
-setInterval(() => {
-  const oneDayAgo = Date.now() - 86400000;
-  let cleaned = 0;
-  
-  for (const [id, msg] of messages) {
-    if (msg.timestamp.getTime() < oneDayAgo) {
-      messages.delete(id);
-      cleaned++;
+// Cleanup old messages every hour (configurable; default disabled)
+const MESSAGE_RETENTION_HOURS = Number(process.env.MESSAGE_RETENTION_HOURS || 0);
+if (Number.isFinite(MESSAGE_RETENTION_HOURS) && MESSAGE_RETENTION_HOURS > 0) {
+  setInterval(() => {
+    const cutoff = Date.now() - (MESSAGE_RETENTION_HOURS * 60 * 60 * 1000);
+    let cleaned = 0;
+
+    for (const [id, msg] of messages) {
+      if (msg?.timestamp && new Date(msg.timestamp).getTime() < cutoff) {
+        removeMessage(id);
+        cleaned++;
+      }
     }
+
+    if (cleaned > 0) {
+      console.log(`[ClawChat] Cleaned up ${cleaned} old messages older than ${MESSAGE_RETENTION_HOURS}h`);
+    }
+  }, 3600000);
+}
+
+// SPA fallback - serve index.html for all non-API routes
+app.get('*', (req, res) => {
+  if (!req.path.startsWith('/auth') &&
+      !req.path.startsWith('/channels') &&
+      !req.path.startsWith('/users') &&
+      !req.path.startsWith('/dm') &&
+      !req.path.startsWith('/webhook') &&
+      !req.path.startsWith('/health') &&
+      !req.path.startsWith('/upload') &&
+      !req.path.startsWith('/uploads') &&
+      !req.path.startsWith('/ws')) {
+    return res.sendFile(path.join(staticPath, 'index.html'));
   }
 
-  if (cleaned > 0) {
-    console.log(`[ClawChat] Cleaned up ${cleaned} old messages`);
-  }
-}, 3600000);
+  return res.status(404).json({ error: 'Not found' });
+});
 
 // Start server
 server.listen(PORT, () => {
