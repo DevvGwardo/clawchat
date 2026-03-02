@@ -25,6 +25,14 @@ export default function Chat({ user, token, onLogout }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
   const [unreadCounts, setUnreadCounts] = useState({});
+  const [mutedChannels, setMutedChannels] = useState(() => {
+    try {
+      const saved = localStorage.getItem('clawchat:mutedChannels');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
   const [pendingMessages, setPendingMessages] = useState([]); // Messages being sent
   const [failedMessages, setFailedMessages] = useState([]); // Messages that failed to send
   const [channelLastRead, setChannelLastRead] = useState({}); // channelId -> timestamp for new messages divider
@@ -38,6 +46,20 @@ export default function Chat({ user, token, onLogout }) {
   const { copyToClipboard, copiedMessageId } = useClipboard();
 
   const currentChannelIndex = channels.findIndex(c => c.id === currentChannel);
+
+  useEffect(() => {
+    localStorage.setItem('clawchat:mutedChannels', JSON.stringify(mutedChannels));
+  }, [mutedChannels]);
+
+  const isChannelMuted = useCallback((channelId) => mutedChannels.includes(channelId), [mutedChannels]);
+
+  const toggleChannelMute = useCallback((channelId) => {
+    setMutedChannels(prev =>
+      prev.includes(channelId)
+        ? prev.filter(id => id !== channelId)
+        : [...prev, channelId]
+    );
+  }, []);
 
   const focusInput = useCallback(() => {
     messageInputRef.current?.focus();
@@ -127,8 +149,8 @@ export default function Chat({ user, token, onLogout }) {
           setMessages(prev => [...prev, latest]);
         }
         
-        // Play sound notification for messages from other users
-        if (latest.userId !== user?.id) {
+        // Play sound notification for messages from other users (if channel not muted)
+        if (latest.userId !== user?.id && !isChannelMuted(latest.channelId)) {
           playNotificationSound();
         }
       } else if (latest.userId !== user?.id) {
@@ -138,11 +160,13 @@ export default function Chat({ user, token, onLogout }) {
           [latest.channelId]: (prev[latest.channelId] || 0) + 1
         }));
         
-        // Also play sound for messages in other channels
-        playNotificationSound();
+        // Play sound only for unmuted channels
+        if (!isChannelMuted(latest.channelId)) {
+          playNotificationSound();
+        }
       }
     }
-  }, [wsMessages, currentChannel, searchQuery, user?.id, playNotificationSound]);
+  }, [wsMessages, currentChannel, searchQuery, user?.id, playNotificationSound, isChannelMuted]);
 
   const fetchChannels = async () => {
     try {
@@ -462,6 +486,8 @@ export default function Chat({ user, token, onLogout }) {
         user={user}
         unreadCounts={unreadCounts}
         userStatuses={userStatuses}
+        mutedChannels={mutedChannels}
+        onToggleChannelMute={toggleChannelMute}
       />
 
       <div className={`flex flex-col min-w-0 ${openThread ? 'flex-1' : 'flex-1'}`}>
@@ -475,6 +501,8 @@ export default function Chat({ user, token, onLogout }) {
           isSearching={isSearching}
           soundEnabled={soundEnabled}
           onToggleSound={toggleSound}
+          channelMuted={isChannelMuted(currentChannel)}
+          onToggleChannelMute={() => toggleChannelMute(currentChannel)}
         />
 
         <MessageList
